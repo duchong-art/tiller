@@ -52,8 +52,8 @@ const autoTally = computed(() => {
 const conclusion = computed(() => {
   const done = batch.value?.status === "done";
   if (!done) return null;
-  const gs = rows.value.map(r => r.grounded).filter(Boolean) as EvalItem[];
-  const bs = rows.value.map(r => r.basic).filter(Boolean) as EvalItem[];
+  const gs = rows.value.map(r => r[1].grounded).filter(Boolean) as EvalItem[];
+  const bs = rows.value.map(r => r[1].basic).filter(Boolean) as EvalItem[];
   if (!gs.length || !bs.length) return null;
   const avg = (list: EvalItem[], f: (m: any) => number) =>
     (list.reduce((s, it) => s + f(it.metrics), 0) / list.length).toFixed(1);
