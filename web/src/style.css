@@ -39,7 +39,7 @@ button { font: inherit; cursor: pointer; }
 .btn.ghost { background: #fff; color: #556; border: 1px solid var(--line); }
 .btn.small { padding: 3px 10px; font-size: 12px; }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.wrap { max-width: 1240px; margin: 18px auto; padding: 0 20px; }
+.wrap { max-width: 1760px; margin: 18px auto; padding: 0 24px; }
 .card { background: #fff; border: 1px solid var(--line); border-radius: 10px; padding: 16px 18px; }
 .card h3 { margin: 0 0 10px; font-size: 14px; color: #3a4250; }
 .muted { color: var(--muted); font-size: 12px; }
