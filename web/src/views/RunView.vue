@@ -114,13 +114,13 @@ onBeforeUnmount(() => { close?.(); window.removeEventListener("keydown", onKey);
       </div>
     </aside>
 
-    <section ref="listBox" class="card events">
-      <h3 class="pin">轨迹时间线 <span v-if="finalMetrics" class="chip" :class="finalMetrics.success ? 'green' : 'red'">
+    <section class="card events">
+      <h3>轨迹时间线 <span v-if="finalMetrics" class="chip" :class="finalMetrics.success ? 'green' : 'red'">
           {{ finalMetrics.success ? "完成" : "失败" }} · {{ finalMetrics.steps }} 步 ·
           拦修 {{ finalMetrics.invalidRetries }} · 危险拦截 {{ finalMetrics.dangerBlocks }} ·
           验证打回 {{ finalMetrics.verifyFails }} · 批评 {{ finalMetrics.criticFlags }}
         </span></h3>
-      <div class="stream">
+      <div ref="listBox" class="stream">
         <div v-if="!events.length" class="muted" style="padding:30px 0;text-align:center">
           选一个工单点「开始运行」——校验失败、修复、危险拦截、批评、修订会按真实顺序播出来。
         </div>
@@ -149,13 +149,15 @@ onBeforeUnmount(() => { close?.(); window.removeEventListener("keydown", onKey);
 .task b { color: var(--blue); margin-right: 4px; }
 .task:hover { background: #fafbfc; }
 .task.on { border-color: var(--blue); background: var(--blue-soft); }
-.events { height: calc(100vh - 96px); overflow: auto; }
-.events h3.pin {
-  position: sticky; top: 0; z-index: 2;
+.events {
+  height: calc(100vh - 96px); display: flex; flex-direction: column; overflow: hidden;
+}
+.events h3 {
+  flex: none;
   margin: -16px -18px 0; padding: 16px 18px 10px;
   background: #fff; border-bottom: 1px solid var(--line);
 }
-.stream { padding-top: 12px; }
+.stream { flex: 1; min-height: 0; overflow: auto; padding-top: 12px; }
 .seg-label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
 .seg { display: flex; width: 100%; }
 .seg button { flex: 1; }
