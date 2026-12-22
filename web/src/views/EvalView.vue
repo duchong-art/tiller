@@ -141,7 +141,7 @@ onBeforeUnmount(() => window.clearInterval(timer));
                   {{ v === 'G' ? 'G grounded' : v === 'S' ? 'S 持平' : 'B basic' }}
                 </button>
               </div>
-              <input v-model="notes[taskId]" class="note" placeholder="分歧原因，如：basic 的 ref 幻觉靠重试兜住，但多烧 3 步"
+              <input v-model="notes[taskId]" class="note" placeholder="分歧原因，如：basic 的 ref 幻觉靠重试兜住"
                      @change="row.grounded && castVote(taskId, batch?.votes?.[taskId]?.vote || 'S')" />
             </td>
             <td v-else class="muted">等待两侧跑完</td>
@@ -207,4 +207,5 @@ export default { components: { Cell } };
 .votes .btn { white-space: nowrap; }
 .btn.win { background: var(--blue); color: #fff; border-color: var(--blue); }
 .note { width: 100%; margin-top: 6px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; }
+.note::placeholder { font-size: 11px; }
 </style>
