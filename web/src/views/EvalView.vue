@@ -126,7 +126,7 @@ onBeforeUnmount(() => window.clearInterval(timer));
             <th style="width:90px">工单</th>
             <th>grounded（带自查）</th>
             <th>basic（裸提示词）</th>
-            <th style="width:230px">GSB 裁决 + 归因</th>
+            <th style="width:280px">GSB 裁决 + 归因</th>
           </tr>
         </thead>
         <tbody>
@@ -141,7 +141,7 @@ onBeforeUnmount(() => window.clearInterval(timer));
                   {{ v === 'G' ? 'G grounded' : v === 'S' ? 'S 持平' : 'B basic' }}
                 </button>
               </div>
-              <input v-model="notes[taskId]" class="note" placeholder="分歧原因，如：basic 的 ref 幻觉靠重试兜住"
+              <input v-model="notes[taskId]" class="note" placeholder="分歧原因，如：basic 幻觉靠重试兜住"
                      @change="row.grounded && castVote(taskId, batch?.votes?.[taskId]?.vote || 'S')" />
             </td>
             <td v-else class="muted">等待两侧跑完</td>
