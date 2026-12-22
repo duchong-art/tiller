@@ -68,6 +68,7 @@ onBeforeUnmount(() => window.clearInterval(timer));
         人工裁决 G:S:B = {{ tally.G }}:{{ tally.S }}:{{ tally.B }}
       </span>
       <span v-if="error" style="color:var(--red);font-size:12px">{{ error }}</span>
+      <span class="muted">GSB = Good / Same / Bad，站在 grounded 一侧裁决</span>
     </div>
 
     <div v-if="!batch" class="card empty">
@@ -94,7 +95,7 @@ onBeforeUnmount(() => window.clearInterval(timer));
               <div class="votes">
                 <button v-for="v in (['G','S','B'] as const)" :key="v" class="btn ghost small"
                         :class="{ win: batch?.votes?.[taskId]?.vote === v }" @click="castVote(taskId, v)">
-                  {{ v === 'G' ? 'G · grounded 好' : v === 'S' ? 'S · 持平' : 'B · basic 好' }}
+                  {{ v === 'G' ? 'G grounded' : v === 'S' ? 'S 持平' : 'B basic' }}
                 </button>
               </div>
               <input v-model="notes[taskId]" class="note" placeholder="分歧原因，如：basic 的 ref 幻觉靠重试兜住，但多烧 3 步"
@@ -141,6 +142,7 @@ export default { components: { Cell } };
 .empty { color: var(--muted); padding: 40px; text-align: center; }
 .cells { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
 .votes { display: flex; gap: 6px; }
+.votes .btn { white-space: nowrap; }
 .btn.win { background: var(--blue); color: #fff; border-color: var(--blue); }
 .note { width: 100%; margin-top: 6px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; }
 </style>
