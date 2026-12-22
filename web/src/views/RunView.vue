@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref } from "vue";
+import { nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { api, subscribeRun } from "../api";
 import type { Task, TraceEvent } from "../types";
 import EventItem from "../components/EventItem.vue";
@@ -16,7 +16,12 @@ const finalMetrics = ref<Record<string, any> | null>(null);
 const shot = ref("");
 const shotMeta = ref("");
 const error = ref("");
+const listBox = ref<HTMLElement | null>(null);
 let close: (() => void) | null = null;
+
+function followTail() {
+  nextTick(() => { if (listBox.value) listBox.value.scrollTop = listBox.value.scrollHeight; });
+}
 
 onMounted(async () => {
   tasks.value = await api.tasks();
@@ -35,6 +40,7 @@ async function loadHistory(id: string) {
   const d = await api.runDetail(last.id);
   events.value = d.events;
   finalMetrics.value = last.metrics;
+  followTail();
   const lastObs = [...d.events].reverse().find(e => e.type === "observation" || e.type === "run_started");
   if (lastObs?.payload.shotUrl) showShot(lastObs.payload.shotUrl as string, lastObs.payload.url as string ?? "");
 }
@@ -57,6 +63,7 @@ async function start() {
       runId,
       (e) => {
         events.value.push(e);
+        followTail();
         if (e.type === "observation") showShot(e.payload.shotUrl as string, e.payload.url as string);
         if (e.type === "run_finished") finalMetrics.value = e.payload.metrics as Record<string, any>;
       },
@@ -95,7 +102,7 @@ onBeforeUnmount(() => close?.());
       </div>
     </aside>
 
-    <section class="card events">
+    <section ref="listBox" class="card events">
       <h3>轨迹时间线 <span v-if="finalMetrics" class="chip" :class="finalMetrics.success ? 'green' : 'red'">
           {{ finalMetrics.success ? "完成" : "失败" }} · {{ finalMetrics.steps }} 步 ·
           拦修 {{ finalMetrics.invalidRetries }} · 危险拦截 {{ finalMetrics.dangerBlocks }} ·
@@ -117,12 +124,13 @@ onBeforeUnmount(() => close?.());
 </template>
 
 <style scoped>
-.grid { display: grid; grid-template-columns: 300px minmax(0, 1fr) 400px; gap: 14px; align-items: start; }
+.grid { display: grid; grid-template-columns: 300px minmax(0, 1fr) 400px; gap: 14px; align-items: stretch; }
+.grid > .card { min-height: calc(100vh - 96px); }
 .task { padding: 8px 10px; border-radius: 8px; cursor: pointer; border: 1px solid transparent; }
 .task b { color: var(--blue); margin-right: 4px; }
 .task:hover { background: #fafbfc; }
 .task.on { border-color: var(--blue); background: var(--blue-soft); }
-.events { max-height: calc(100vh - 120px); overflow: auto; }
+.events { height: calc(100vh - 96px); overflow: auto; }
 .view { position: sticky; top: 74px; }
 .view img { width: 100%; border: 1px solid var(--line); border-radius: 6px; }
 .placeholder {
