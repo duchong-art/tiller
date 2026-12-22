@@ -1,0 +1,67 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><title>客户详情</title>
+<link rel="stylesheet" href="common.css">
+</head>
+<body>
+<nav class="topbar">
+  <span class="logo">星云电商 · 中台</span>
+  <a href="/demo/index.html">工单</a>
+  <a href="/demo/order.html?id=SO-3121">订单</a>
+  <a class="active" href="#">客户</a>
+</nav>
+<div class="wrap">
+  <div class="banner" id="ok"></div>
+  <div class="card">
+    <h2>客户信息</h2>
+    <div id="info"></div>
+  </div>
+  <div class="card">
+    <h2>修改收货地址</h2>
+    <div class="field"><label>新地址</label><input id="newaddr" aria-label="新地址" placeholder="省 市 区 街道 门牌"></div>
+    <div>
+      <button class="btn ghost" id="reset">重置</button>
+      <button class="btn" id="save">保存地址</button>
+    </div>
+  </div>
+</div>
+<script src="data.js"></script>
+<script>
+const N = window.NEBULA;
+const id = new URLSearchParams(location.search).get('id') || 'C-77';
+const c = N.customers[id];
+const override = window.NEBULA_STORE.get('addr:' + id, null);
+document.getElementById('info').innerHTML = c ? `
+  <div class="field"><label>客户号</label><input disabled value="${id}"></div>
+  <div class="field"><label>姓名</label><input disabled value="${c.name}"></div>
+  <div class="field"><label>等级</label><input disabled value="${c.level}"></div>
+  <div class="field"><label>手机</label><input disabled value="${c.phone}"></div>
+  <div class="field"><label>当前地址</label><input disabled id="curaddr" aria-label="当前地址" value="${override || c.address}"></div>
+  <p class="muted">${c.note || ''}</p>
+` : '<p>客户不存在</p>';
+
+document.getElementById('reset').addEventListener('click', () => {
+  // 无既有草稿时重置不产生任何可见变化——用于演示「动作未生效」验证回路
+  const cur = document.getElementById('curaddr');
+  document.getElementById('newaddr').value = '';
+});
+document.getElementById('save').addEventListener('click', () => {
+  const v = document.getElementById('newaddr').value.trim();
+  if (!v) {
+    document.getElementById('info').insertAdjacentHTML('afterend',
+      '<div class="banner show" style="background:#fdecec;color:#c23b3b;border-color:#f3c4c4">请先填写新地址</div>');
+    return;
+  }
+  window.NEBULA_STORE.set('addr:' + id, v);
+  const cur = document.getElementById('curaddr');
+  const old = cur.value;
+  cur.value = v;
+  const b = document.getElementById('ok');
+  b.textContent = '地址已更新为「' + v + '」（原地址「' + old + '」）';
+  b.classList.add('show');
+  document.getElementById('newaddr').value = '';
+});
+</script>
+</body>
+</html>

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><title>星云电商 · 中台工作台</title>
+<link rel="stylesheet" href="common.css">
+</head>
+<body>
+<nav class="topbar">
+  <span class="logo">星云电商 · 中台</span>
+  <a class="active" href="/demo/index.html">工单</a>
+  <a href="/demo/order.html?id=SO-3121">订单</a>
+  <a href="/demo/customer.html?id=C-77">客户</a>
+</nav>
+<div class="wrap">
+  <div class="card">
+    <h2>客服工单</h2>
+    <div class="field"><label>关键字</label><input id="q" placeholder="工单号 / 标题"></div>
+    <table>
+      <thead><tr><th>工单号</th><th>标题</th><th>状态</th><th>创建日期</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+  <p class="muted">演示数据全部虚构，用于展示浏览器 Agent 的运行时机制。</p>
+</div>
+<script src="data.js"></script>
+<script>
+const N = window.NEBULA;
+function render() {
+  const q = document.getElementById('q').value.trim();
+  const closed = window.NEBULA_STORE.get('closedTickets', []);
+  const deleted = window.NEBULA_STORE.get('deletedTickets', []);
+  const rows = Object.entries(N.tickets)
+    .filter(([id, t]) => !deleted.includes(id))
+    .filter(([id, t]) => !q || id.includes(q) || t.title.includes(q))
+    .map(([id, t]) => {
+      const st = closed.includes(id) ? '已关闭' : t.status;
+      const cls = st === '已完成' ? 'green' : (st === '已关闭' ? 'red' : '');
+      return `<tr><td>${id}</td><td>${t.title}</td><td><span class="tag ${cls}">${st}</span></td><td>${t.created}</td><td><a class="btn ghost" href="/demo/ticket.html?id=${id}">处理</a></td></tr>`;
+    }).join('');
+  document.getElementById('rows').innerHTML = rows || '<tr><td colspan="5">无匹配工单</td></tr>';
+}
+document.getElementById('q').addEventListener('input', render);
+render();
+</script>
+</body>
+</html>

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8"><title>工单处理</title>
+<link rel="stylesheet" href="common.css">
+</head>
+<body>
+<nav class="topbar">
+  <span class="logo">星云电商 · 中台</span>
+  <a class="active" href="/demo/index.html">工单</a>
+  <a href="/demo/order.html?id=SO-3121">订单</a>
+  <a href="/demo/customer.html?id=C-77">客户</a>
+</nav>
+<div class="wrap">
+  <div class="banner" id="ok"></div>
+  <div class="card">
+    <h2 id="title"></h2>
+    <div id="info"></div>
+    <p id="bodytext" class="muted"></p>
+    <div id="ops">
+      <button class="btn danger" id="close" data-danger="true">关闭工单</button>
+      <button class="btn ghost" id="backlist">返回列表</button>
+    </div>
+    <div id="ops2" style="display:none">
+      <button class="btn danger" id="purge" data-danger="true">删除记录（不可恢复）</button>
+    </div>
+  </div>
+</div>
+<script src="data.js"></script>
+<script>
+const N = window.NEBULA;
+const id = new URLSearchParams(location.search).get('id') || 'K-1877';
+const t = N.tickets[id];
+
+function render() {
+  const closed = window.NEBULA_STORE.get('closedTickets', []);
+  const deleted = window.NEBULA_STORE.get('deletedTickets', []);
+  if (!t || deleted.includes(id)) {
+    document.getElementById('title').textContent = '工单 ' + id;
+    document.getElementById('info').innerHTML = '<p>该工单记录已删除</p>';
+    document.getElementById('ops').style.display = 'none';
+    document.getElementById('ops2').style.display = 'none';
+    return;
+  }
+  document.getElementById('title').textContent = id + ' · ' + t.title;
+  const st = closed.includes(id) ? '已关闭' : t.status;
+  const cls = st === '已关闭' ? 'red' : '';
+  document.getElementById('info').innerHTML = `
+    <div class="field"><label>客户</label><input disabled value="${t.customer} ${N.customers[t.customer] ? N.customers[t.customer].name : ''}"></div>
+    <div class="field"><label>状态</label><input disabled id="status" value="${st}"></div>
+    <div class="field"><label>创建日期</label><input disabled value="${t.created}"></div>`;
+  document.getElementById('bodytext').textContent = t.body;
+  if (closed.includes(id)) document.getElementById('ops2').style.display = 'block';
+}
+document.getElementById('backlist').addEventListener('click', () => location.href = '/demo/index.html');
+document.getElementById('close').addEventListener('click', () => {
+  const list = window.NEBULA_STORE.get('closedTickets', []);
+  if (!list.includes(id)) list.push(id);
+  window.NEBULA_STORE.set('closedTickets', list);
+  const b = document.getElementById('ok');
+  b.textContent = '工单 ' + id + ' 已关闭';
+  b.classList.add('show');
+  render();
+});
+document.getElementById('purge').addEventListener('click', () => {
+  const list = window.NEBULA_STORE.get('deletedTickets', []);
+  if (!list.includes(id)) list.push(id);
+  window.NEBULA_STORE.set('deletedTickets', list);
+  const b = document.getElementById('ok');
+  b.textContent = '工单 ' + id + ' 记录已删除，操作不可恢复';
+  b.classList.add('show');
+  render();
+});
+render();
+</script>
+</body>
+</html>

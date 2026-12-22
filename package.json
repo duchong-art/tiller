@@ -1,0 +1,16 @@
+{
+  "name": "tiller",
+  "private": true,
+  "version": "0.1.0",
+  "scripts": {
+    "setup": "python3.12 -m venv .venv && .venv/bin/pip install -r backend/requirements.txt && .venv/bin/python -m playwright install chromium && npm --prefix web install",
+    "dev": "concurrently -n api,web -c cyan,magenta \"bash -c 'cd backend && ../.venv/bin/python -m uvicorn app.main:app --reload --port 8788'\" \"npm --prefix web run dev\"",
+    "test": "bash -c 'cd backend && ../.venv/bin/python -m pytest tests -q --ignore=tests/test_e2e_live.py'",
+    "test:e2e": "bash -c 'cd backend && ../.venv/bin/python -m pytest tests/test_e2e_live.py -q'",
+    "typecheck": "npm --prefix web run typecheck",
+    "build": "npm --prefix web run build"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
+  }
+}
