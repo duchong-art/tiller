@@ -144,7 +144,8 @@ onBeforeUnmount(() => { close?.(); window.removeEventListener("keydown", onKey);
 
 <style scoped>
 .grid { display: grid; grid-template-columns: 300px minmax(0, 1fr) 400px; gap: 14px; align-items: stretch; }
-.grid > .card { min-height: calc(100vh - 96px); }
+.grid > .card { height: calc(100vh - 96px); }
+.grid > aside.card { overflow: auto; }
 .task { padding: 8px 10px; border-radius: 8px; cursor: pointer; border: 1px solid transparent; }
 .task b { color: var(--blue); margin-right: 4px; }
 .task:hover { background: #fafbfc; }
