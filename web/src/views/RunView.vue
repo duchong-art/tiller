@@ -91,14 +91,22 @@ onBeforeUnmount(() => { close?.(); window.removeEventListener("keydown", onKey);
         <div class="muted">{{ t.prompt }}</div>
       </div>
       <div style="margin-top:14px;display:flex;flex-direction:column;gap:10px">
-        <div class="seg">
-          <button :class="{ on: profile === 'grounded' }" @click="profile = 'grounded'">grounded</button>
-          <button :class="{ on: profile === 'basic' }" @click="profile = 'basic'">basic</button>
+        <div>
+          <div class="seg-label">提示词剖面</div>
+          <div class="seg">
+            <button :class="{ on: profile === 'grounded' }" @click="profile = 'grounded'">grounded</button>
+            <button :class="{ on: profile === 'basic' }" @click="profile = 'basic'">basic</button>
+          </div>
         </div>
-        <div class="seg">
-          <button :class="{ on: provider === 'scripted' }" @click="provider = 'scripted'">剧本剖面</button>
-          <button :class="{ on: provider === 'real', off: provider !== 'real' && !modelReady }"
-                  :disabled="!modelReady" @click="provider = 'real'">真实模型</button>
+        <div>
+          <div class="seg-label">动作来源</div>
+          <div class="seg">
+            <button :class="{ on: provider === 'scripted' }" @click="provider = 'scripted'">剧本剖面</button>
+            <button :class="{ on: provider === 'real' }" :disabled="!modelReady"
+                    :title="modelReady ? '' : '先在顶栏「接入模型」配置 OpenAI 兼容多模态接口'"
+                    @click="provider = 'real'">真实模型</button>
+          </div>
+          <div v-if="!modelReady" class="muted" style="margin-top:4px">真实模型需先在顶栏接入，当前离线可跑剧本剖面。</div>
         </div>
         <button class="btn" :disabled="running" @click="start">{{ running ? "运行中…" : "开始运行" }}</button>
         <div v-if="error" style="color:var(--red);font-size:12px">{{ error }}</div>
@@ -148,6 +156,9 @@ onBeforeUnmount(() => { close?.(); window.removeEventListener("keydown", onKey);
   background: #fff; border-bottom: 1px solid var(--line);
 }
 .stream { padding-top: 12px; }
+.seg-label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.seg { display: flex; width: 100%; }
+.seg button { flex: 1; }
 .view { position: sticky; top: 74px; }
 .view img { width: 100%; border: 1px solid var(--line); border-radius: 6px; cursor: zoom-in; }
 .lightbox {
