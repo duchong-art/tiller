@@ -16,8 +16,11 @@ const finalMetrics = ref<Record<string, any> | null>(null);
 const shot = ref("");
 const shotMeta = ref("");
 const error = ref("");
+const zoom = ref(false);
 const listBox = ref<HTMLElement | null>(null);
 let close: (() => void) | null = null;
+
+function onKey(ev: KeyboardEvent) { if (ev.key === "Escape") zoom.value = false; }
 
 function followTail() {
   nextTick(() => { if (listBox.value) listBox.value.scrollTop = listBox.value.scrollHeight; });
@@ -25,6 +28,7 @@ function followTail() {
 
 onMounted(async () => {
   tasks.value = await api.tasks();
+  window.addEventListener("keydown", onKey);
 });
 
 function selectTask(id: string) {
@@ -75,7 +79,7 @@ async function start() {
   }
 }
 
-onBeforeUnmount(() => close?.());
+onBeforeUnmount(() => { close?.(); window.removeEventListener("keydown", onKey); });
 </script>
 
 <template>
@@ -103,23 +107,30 @@ onBeforeUnmount(() => close?.());
     </aside>
 
     <section ref="listBox" class="card events">
-      <h3>轨迹时间线 <span v-if="finalMetrics" class="chip" :class="finalMetrics.success ? 'green' : 'red'">
+      <h3 class="pin">轨迹时间线 <span v-if="finalMetrics" class="chip" :class="finalMetrics.success ? 'green' : 'red'">
           {{ finalMetrics.success ? "完成" : "失败" }} · {{ finalMetrics.steps }} 步 ·
           拦修 {{ finalMetrics.invalidRetries }} · 危险拦截 {{ finalMetrics.dangerBlocks }} ·
           验证打回 {{ finalMetrics.verifyFails }} · 批评 {{ finalMetrics.criticFlags }}
         </span></h3>
-      <div v-if="!events.length" class="muted" style="padding:30px 0;text-align:center">
-        选一个工单点「开始运行」——校验失败、修复、危险拦截、批评、修订会按真实顺序播出来。
+      <div class="stream">
+        <div v-if="!events.length" class="muted" style="padding:30px 0;text-align:center">
+          选一个工单点「开始运行」——校验失败、修复、危险拦截、批评、修订会按真实顺序播出来。
+        </div>
+        <EventItem v-for="e in events" :key="e.seq" :event="e" @pick="showShot(String($event), '')" />
       </div>
-      <EventItem v-for="e in events" :key="e.seq" :event="e" @pick="showShot(String($event), '')" />
     </section>
 
     <aside class="card view">
       <h3>浏览器实时画面</h3>
-      <img v-if="shot" :src="shot" alt="screenshot" />
+      <img v-if="shot" :src="shot" alt="screenshot" @click="zoom = true" />
       <div v-else class="placeholder">等待第一次观测…</div>
       <div class="muted mono" style="margin-top:8px">{{ shotMeta }}</div>
     </aside>
+  </div>
+
+  <div v-if="zoom && shot" class="lightbox" @click="zoom = false">
+    <img :src="shot" alt="screenshot enlarged" />
+    <div class="muted">点击任意处关闭 · Esc</div>
   </div>
 </template>
 
@@ -131,8 +142,21 @@ onBeforeUnmount(() => close?.());
 .task:hover { background: #fafbfc; }
 .task.on { border-color: var(--blue); background: var(--blue-soft); }
 .events { height: calc(100vh - 96px); overflow: auto; }
+.events h3.pin {
+  position: sticky; top: 0; z-index: 2;
+  margin: -16px -18px 0; padding: 16px 18px 10px;
+  background: #fff; border-bottom: 1px solid var(--line);
+}
+.stream { padding-top: 12px; }
 .view { position: sticky; top: 74px; }
-.view img { width: 100%; border: 1px solid var(--line); border-radius: 6px; }
+.view img { width: 100%; border: 1px solid var(--line); border-radius: 6px; cursor: zoom-in; }
+.lightbox {
+  position: fixed; inset: 0; z-index: 30; background: rgba(15, 23, 42, 0.75);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
+  cursor: zoom-out; padding: 24px;
+}
+.lightbox img { max-width: 100%; max-height: calc(100vh - 80px); border-radius: 8px; box-shadow: 0 12px 48px rgba(0, 0, 0, .4); }
+.lightbox .muted { color: #cdd6e4; }
 .placeholder {
   height: 240px; display: flex; align-items: center; justify-content: center;
   color: var(--muted); border: 1px dashed var(--line); border-radius: 8px; font-size: 12px;
