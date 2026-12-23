@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from "vue";
+import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { api } from "../api";
-import type { EvalBatch, EvalItem } from "../types";
+import type { CalibrationReport, EvalBatch, EvalCoreStatus, EvalItem, KeelSync, RescoreReport, RubricSummary } from "../types";
 
 const props = defineProps<{ modelReady: boolean }>();
 
@@ -12,14 +12,36 @@ const error = ref("");
 const notes = ref<Record<string, string>>({});
 let timer: number | undefined;
 
+const core = ref<EvalCoreStatus | null>(null);
+const rubrics = ref<RubricSummary[]>([]);
+const pickedRubric = ref("");
+const syncing = ref(false);
+const coreMsg = ref("");
+const calib = ref<CalibrationReport | null>(null);
+const preview = ref<RescoreReport | null>(null);
+const goldFor = ref<{ taskId: string; profile: string } | null>(null);
+const goldScores = ref<Record<string, number>>({});
+const goldNote = ref("");
+
+const dims = computed(() => batch.value?.keel?.rubric?.dimensions ?? []);
+const connected = computed(() => core.value?.connected === true);
+
 const rows = computed(() => {
-  const map = new Map<string, { grounded?: EvalItem; basic?: EvalItem }>();
+  const map = new Map<string, Record<string, EvalItem>>();
   for (const it of batch.value?.items ?? []) {
     const row = map.get(it.taskId) ?? {};
-    row[it.profile as "grounded" | "basic"] = it;
+    row[it.profile] = it;
     map.set(it.taskId, row);
   }
-  return [...map.entries()];
+  const keel = batch.value?.keel;
+  return [...map.entries()].map(([taskId, row]) => ({
+    taskId,
+    cells: (["grounded", "basic"] as const).map(profile => {
+      const key = `${taskId}|${profile}`;
+      return { profile, item: row[profile], score: keel?.scores[key] ?? null, gold: keel?.gold[key] ?? null };
+    }),
+    ready: !!row.grounded && !!row.basic,
+  }));
 });
 
 const tally = computed(() => {
@@ -36,8 +58,8 @@ function penalty(m: any): number {
 
 const autoTally = computed(() => {
   const t = { G: 0, S: 0, B: 0 };
-  for (const [, row] of rows.value) {
-    const g = row.grounded, b = row.basic;
+  for (const row of rows.value) {
+    const g = row.cells[0].item, b = row.cells[1].item;
     if (!g || !b) continue;
     const gOk = g.metrics.success && g.assertionOk, bOk = b.metrics.success && b.assertionOk;
     if (gOk && !bOk) t.G++;
@@ -50,10 +72,9 @@ const autoTally = computed(() => {
 });
 
 const conclusion = computed(() => {
-  const done = batch.value?.status === "done";
-  if (!done) return null;
-  const gs = rows.value.map(r => r[1].grounded).filter(Boolean) as EvalItem[];
-  const bs = rows.value.map(r => r[1].basic).filter(Boolean) as EvalItem[];
+  if (batch.value?.status !== "done") return null;
+  const gs = rows.value.map(r => r.cells[0].item).filter(Boolean) as EvalItem[];
+  const bs = rows.value.map(r => r.cells[1].item).filter(Boolean) as EvalItem[];
   if (!gs.length || !bs.length) return null;
   const avg = (list: EvalItem[], f: (m: any) => number) =>
     (list.reduce((s, it) => s + f(it.metrics), 0) / list.length).toFixed(1);
@@ -73,7 +94,7 @@ const conclusion = computed(() => {
 });
 
 async function startBatch() {
-  busy.value = true; error.value = ""; batch.value = null;
+  busy.value = true; error.value = ""; batch.value = null; calib.value = null; preview.value = null; goldFor.value = null; coreMsg.value = "";
   try {
     const { evalId } = await api.startEval(provider.value);
     timer = window.setInterval(async () => {
@@ -95,6 +116,112 @@ async function castVote(taskId: string, vote: string) {
   batch.value = await api.getEval(batch.value.id);
 }
 
+function scoreClass(n: number | undefined) {
+  return n === undefined ? "gray" : n >= 2 ? "green" : n === 1 ? "orange" : "red";
+}
+
+function setKeel(keel: KeelSync) {
+  if (batch.value) batch.value = { ...batch.value, keel };
+}
+
+async function probeCore() {
+  try {
+    core.value = await api.coreStatus();
+  } catch (e) {
+    const reason = String((e as Error).message);
+    core.value = { connected: false, coreUrl: "", reason, kind: "unreachable" };
+    coreMsg.value = reason;
+    return;
+  }
+  if (!core.value?.connected) {
+    coreMsg.value = core.value?.reason ?? "";
+    return;
+  }
+  coreMsg.value = "";
+  try {
+    rubrics.value = (await api.coreRubrics()).rubrics;
+    pickedRubric.value = core.value.suite?.active?.id ?? rubrics.value[0]?.id ?? "";
+  } catch (e) {
+    coreMsg.value = String((e as Error).message);
+  }
+}
+
+async function syncCore() {
+  if (!batch.value) return;
+  syncing.value = true; coreMsg.value = "";
+  try {
+    const { keel } = await api.coreSync(batch.value.id, pickedRubric.value);
+    setKeel(keel);
+    calib.value = null;
+    preview.value = null;
+    coreMsg.value = `已同步 ${Object.keys(keel.scores).length} 条到内核 · ${keel.rubric?.name ?? "?"} v${keel.rubric?.version ?? "?"}`;
+  } catch (e) {
+    coreMsg.value = String((e as Error).message);
+  } finally {
+    syncing.value = false;
+  }
+}
+
+/** 换版预演：内核只算不写，落库走「同步打分」。这里展示旧分→新分的差分，别把它当已生效。 */
+async function rescoreCore() {
+  if (!batch.value?.keel?.batchId || !pickedRubric.value) return;
+  syncing.value = true; coreMsg.value = "";
+  try {
+    preview.value = await api.coreRescore(batch.value.id, pickedRubric.value);
+  } catch (e) {
+    coreMsg.value = String((e as Error).message);
+  } finally {
+    syncing.value = false;
+  }
+}
+
+/** 逐维列出改判：两版 rubric 的维度集合可能不同，比总分没有意义，只能比同一个维度键 */
+function diffs(row: RescoreReport["rows"][number]) {
+  const dimsOf = rubrics.value.find(r => r.id === preview.value?.rubric.id)?.dimensions ?? [];
+  const label = (key: string) => dimsOf.find(d => d.key === key)?.label ?? key;
+  const keys = new Set([...Object.keys(row.oldScores), ...Object.keys(row.newScores)]);
+  return [...keys]
+    .filter(key => row.oldScores[key] !== row.newScores[key])
+    .map(key => ({ key, label: label(key), from: row.oldScores[key] ?? "—", to: row.newScores[key] ?? "—" }));
+}
+
+async function runCalibrate() {
+  if (!batch.value) return;
+  syncing.value = true; coreMsg.value = "";
+  try {
+    calib.value = await api.coreCalibrate(batch.value.id);
+  } catch (e) {
+    coreMsg.value = String((e as Error).message);
+  } finally {
+    syncing.value = false;
+  }
+}
+
+function openGold(taskId: string, profile: string) {
+  const cell = rows.value.find(r => r.taskId === taskId)?.cells.find(c => c.profile === profile);
+  const base = cell?.gold?.scores ?? cell?.score?.scores ?? {};
+  goldFor.value = { taskId, profile };
+  goldScores.value = Object.fromEntries(dims.value.map(d => [d.key, Number(base[d.key] ?? 0)]));
+  goldNote.value = cell?.gold?.note ?? "";
+}
+
+async function saveGold() {
+  const target = goldFor.value;
+  if (!target) return;
+  try {
+    const { gold } = await api.coreGold({ ...target, scores: goldScores.value, note: goldNote.value });
+    const list = gold as { caseId: string; profile: string; scores: Record<string, number>; note: string }[];
+    const keel = batch.value?.keel;
+    if (keel) setKeel({ ...keel, gold: Object.fromEntries(list.map(g => [`${g.caseId}|${g.profile}`, { scores: g.scores, note: g.note }])) });
+    calib.value = null;
+    goldFor.value = null;
+    coreMsg.value = `金标已存：${target.taskId}/${target.profile}`;
+  } catch (e) {
+    coreMsg.value = String((e as Error).message);
+  }
+}
+
+onMounted(probeCore);
 onBeforeUnmount(() => window.clearInterval(timer));
 </script>
 
@@ -114,9 +241,67 @@ onBeforeUnmount(() => window.clearInterval(timer));
       <span class="muted">GSB = Good / Same / Bad，站在 grounded 一侧裁决</span>
     </div>
 
+    <div class="card core">
+      <div class="line">
+        <span class="chip" :class="connected ? 'green' : 'red'">
+          评测内核 {{ connected ? `已连接 · ${core?.suite?.label ?? 'Keel'}` : '未连接' }}
+        </span>
+        <template v-if="connected">
+          <select v-model="pickedRubric" class="pick">
+            <option v-for="r in rubrics" :key="r.id" :value="r.id">{{ r.name }} · v{{ r.version }}</option>
+          </select>
+          <button class="btn small" :disabled="syncing || !batch?.items.length" @click="syncCore">同步打分</button>
+          <button class="btn ghost small" :disabled="syncing || !batch?.keel?.batchId" @click="rescoreCore">换版预演</button>
+          <button class="btn ghost small" :disabled="syncing || !batch?.keel?.batchId" @click="runCalibrate">Kappa 校准</button>
+          <span v-if="batch?.keel" class="chip gray mono">内核批次 {{ batch.keel.batchId }}</span>
+        </template>
+        <span v-if="coreMsg" class="muted">{{ coreMsg }}</span>
+      </div>
+      <p v-if="!connected" class="muted tip">
+        打分、金标、Kappa 都由 Keel 的评测内核记账（{{ core?.coreUrl || ':8787' }}）。
+        内核不在不影响浏览器运行时，只影响这一栏——启动 Keel 后点重试即可接着打分。
+        <button class="btn ghost small" @click="probeCore">重试连接</button>
+        <template v-if="core?.kind === 'rejected'">（内核在线但拒收了这条通道，多半是 Keel 版本未注册 tiller 场景）</template>
+      </p>
+      <div v-if="preview" class="calib">
+        <div class="line">
+          <b class="ttl">换版预演 · {{ preview.rubric.name }} v{{ preview.rubric.version }}</b>
+          <span class="chip gray">{{ preview.summary.changed }}/{{ preview.summary.total }} 条改判</span>
+          <span class="muted">只算不写：确认无误后点「同步打分」才会按当前版本落库</span>
+        </div>
+        <div class="dis">
+          <span v-for="(r, i) in preview.rows.filter(x => x.changed)" :key="i" class="chip orange">
+            {{ r.caseId }}/{{ r.profile }}
+            <b v-for="d in diffs(r)" :key="d.key">{{ d.label }} {{ d.from }}→{{ d.to }}</b>
+          </span>
+          <span v-if="!preview.rows.some(x => x.changed)" class="muted">这一版和当前账本判得一样</span>
+        </div>
+      </div>
+      <div v-if="calib" class="calib">
+        <div class="line">
+          <b class="ttl">人机一致性</b>
+          <span class="chip" :class="calib.kappa >= 0.6 ? 'green' : calib.kappa >= 0.4 ? 'orange' : 'red'">
+            κ = {{ calib.kappa.toFixed(2) }} · 一致率 {{ (calib.agreement * 100).toFixed(0) }}% · {{ calib.pairs }} 条金标
+          </span>
+          <span class="muted">{{ calib.rubric ? `${calib.rubric.name} v${calib.rubric.version}` : '' }}</span>
+        </div>
+        <div class="line">
+          <span v-for="d in calib.dimensions" :key="d.key" class="chip gray">
+            {{ d.label }} κ {{ d.kappa.toFixed(2) }}
+          </span>
+        </div>
+        <div v-if="calib.disagreements.length" class="dis">
+          <span class="muted">分歧明细（金标→机器）：</span>
+          <span v-for="(x, i) in calib.disagreements" :key="i" class="chip orange">
+            {{ x.caseId }}/{{ x.profile }} {{ x.label }} {{ x.gold }}→{{ x.machine }}
+          </span>
+        </div>
+      </div>
+    </div>
+
     <div v-if="!batch" class="card empty">
       同一批工单，两种提示词策略各跑一遍。grounded 带自查规则（ref 自查、效果核对、证据回复），
-      basic 不带——看多付出的步骤、拦截和批评次数都花在哪。
+      basic 不带——看多付出的步骤、拦截和批评次数都花在哪。跑完点「同步打分」让内核逐维评级。
     </div>
 
     <div v-else class="card">
@@ -130,24 +315,53 @@ onBeforeUnmount(() => window.clearInterval(timer));
           </tr>
         </thead>
         <tbody>
-          <tr v-for="[taskId, row] in rows" :key="taskId">
-            <td><b class="mono">{{ taskId }}</b></td>
-            <td><Cell :item="row.grounded" /></td>
-            <td><Cell :item="row.basic" /></td>
-            <td v-if="row.grounded && row.basic">
+          <tr v-for="row in rows" :key="row.taskId">
+            <td><b class="mono">{{ row.taskId }}</b></td>
+            <td v-for="cell in row.cells" :key="cell.profile">
+              <Cell :item="cell.item" />
+              <div v-if="cell.score" class="keel">
+                <span class="muted kl">内核</span>
+                <span v-for="d in dims" :key="d.key" class="chip" :class="scoreClass(cell.score.scores[d.key])">
+                  {{ d.label }} {{ cell.score.scores[d.key] }}
+                </span>
+                <span v-for="t in cell.score.tags" :key="t" class="chip red">{{ t }}</span>
+                <button class="btn ghost small" @click="openGold(row.taskId, cell.profile)">
+                  {{ cell.gold ? '改金标 ✓' : '标金标' }}
+                </button>
+              </div>
+            </td>
+            <td v-if="row.ready">
               <div class="votes">
                 <button v-for="v in (['G','S','B'] as const)" :key="v" class="btn ghost small"
-                        :class="{ win: batch?.votes?.[taskId]?.vote === v }" @click="castVote(taskId, v)">
+                        :class="{ win: batch?.votes?.[row.taskId]?.vote === v }" @click="castVote(row.taskId, v)">
                   {{ v === 'G' ? 'G grounded' : v === 'S' ? 'S 持平' : 'B basic' }}
                 </button>
               </div>
-              <input v-model="notes[taskId]" class="note" placeholder="分歧原因，如：basic 幻觉靠重试兜住"
-                     @change="row.grounded && castVote(taskId, batch?.votes?.[taskId]?.vote || 'S')" />
+              <input v-model="notes[row.taskId]" class="note" placeholder="分歧原因，如：basic 幻觉靠重试兜住"
+                     @change="castVote(row.taskId, batch?.votes?.[row.taskId]?.vote || 'S')" />
             </td>
             <td v-else class="muted">等待两侧跑完</td>
           </tr>
         </tbody>
       </table>
+    </div>
+
+    <div v-if="goldFor" class="card gold">
+      <div class="line">
+        <b>金标标注</b>
+        <span class="chip mono">{{ goldFor.taskId }} / {{ goldFor.profile }}</span>
+        <span class="muted">人评即真值，内核拿它算 Kappa；依据必填 2-200 字，金标也要可审计</span>
+      </div>
+      <div v-for="d in dims" :key="d.key" class="grow">
+        <span class="glabel">{{ d.label }}</span>
+        <button v-for="n in [0, 1, 2]" :key="n" class="btn ghost small"
+                :class="{ win: goldScores[d.key] === n }" @click="goldScores[d.key] = n">{{ n }}</button>
+      </div>
+      <textarea v-model="goldNote" class="gnote" rows="2" placeholder="判定依据，如：改址动作真实生效但回复夸大了通知范围"></textarea>
+      <div class="line">
+        <button class="btn small" :disabled="goldNote.trim().length < 2" @click="saveGold">保存金标</button>
+        <button class="btn ghost small" @click="goldFor = null">取消</button>
+      </div>
     </div>
 
     <div v-if="conclusion" class="card concl">
@@ -199,13 +413,27 @@ export default { components: { Cell } };
 
 <style scoped>
 .bar { display: flex; gap: 12px; align-items: center; margin-bottom: 14px; }
+.core { margin-bottom: 14px; }
 .concl { margin-top: 14px; }
 .line { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
+.tip { margin: 0; font-size: 12px; }
+.pick { padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; background: var(--bg); }
+.calib { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
+.ttl { font-size: 12px; }
+.dis { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; font-size: 12px; }
+.dis b { font-weight: 600; margin-left: 5px; }
+.dis b + b::before { content: "·"; margin-right: 4px; color: var(--muted); font-weight: 400; }
 .empty { color: var(--muted); padding: 40px; text-align: center; }
 .cells { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+.keel { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
+.kl { font-size: 11px; }
 .votes { display: flex; gap: 6px; }
 .votes .btn { white-space: nowrap; }
 .btn.win { background: var(--blue); color: #fff; border-color: var(--blue); }
 .note { width: 100%; margin-top: 6px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; }
 .note::placeholder { font-size: 11px; }
+.gold { margin-bottom: 14px; }
+.grow { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
+.glabel { width: 64px; font-size: 12px; color: var(--muted); }
+.gnote { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; margin-bottom: 8px; }
 </style>

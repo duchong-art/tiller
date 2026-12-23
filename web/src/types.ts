@@ -41,12 +41,64 @@ export interface EvalItem {
   runId: string;
   metrics: Metrics;
   assertionOk: boolean;
+  provider?: string;
+  reply?: string;
+  verdicts?: { sentence: string; reason: string; verb?: string }[];
+}
+
+/** 打分账本在 Keel，Tiller 只缓存内核批次 */
+export interface RubricSummary {
+  id: string;
+  suite: string;
+  name: string;
+  version: number;
+  dimensions: { key: string; label: string }[];
+}
+
+export interface KeelSync {
+  batchId: string;
+  rubric: RubricSummary | null;
+  scores: Record<string, { scores: Record<string, number>; tags: string[] }>;
+  gold: Record<string, { scores: Record<string, number>; note: string }>;
+  syncedAt: number;
+}
+
+export interface EvalCoreStatus {
+  connected: boolean;
+  coreUrl: string;
+  reason?: string;
+  kind?: string;
+  suite?: { key: string; label: string; profiles: string[]; metrics: string[]; active: RubricSummary };
+}
+
+export interface RescoreReport {
+  rubric: { id: string; name: string; version: number };
+  rows: {
+    caseId: string;
+    profile: string;
+    oldScores: Record<string, number>;
+    newScores: Record<string, number>;
+    changed: boolean;
+  }[];
+  summary: { total: number; changed: number; improved: number; degraded: number };
+}
+
+export interface CalibrationReport {
+  batchId: string;
+  suite: string;
+  rubric: { name: string; version: number } | null;
+  pairs: number;
+  agreement: number;
+  kappa: number;
+  dimensions: { key: string; label: string; pairs: number; agreement: number; kappa: number }[];
+  disagreements: { caseId: string; profile: string; dimension: string; label: string; machine: number; gold: number }[];
 }
 
 export interface EvalBatch {
   id: string;
   status: string;
   items: EvalItem[];
+  keel: KeelSync | null;
   votes: Record<string, { vote: string; note: string }>;
 }
 

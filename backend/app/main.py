@@ -16,6 +16,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
 from . import db
+from . import evalcore
 from .actor import PageActor
 from .config import SHOTS_DIR, VAR_DIR, BACKEND_PORT, model_config, run_base_url, set_model_config
 from .fixtures.tasks import TASKS, get_tasks
@@ -246,7 +247,12 @@ async def _run_one(task_id: str, provider_kind: str, profile: str) -> dict[str, 
     if not text and last_obs:
         text = str((last_obs or {}).get("payload", {}).get("url", ""))
     assertion_ok = all(k in text for k in task.assert_contains) if text else False
-    return {"taskId": task_id, "runId": run_id, "metrics": metrics, "assertionOk": assertion_ok}
+    finished = next((e for e in reversed(events) if e["type"] == "run_finished"), None)
+    reply = ((finished or {}).get("payload") or {}).get("finalAnswer", "")
+    # 批评器的判定原样带上，交给 Keel 内核映射成带类型的失效，两边共用一套语义
+    verdicts = [v for e in events if e["type"] == "critic_flagged" for v in (e.get("payload") or {}).get("verdicts", [])]
+    return {"taskId": task_id, "runId": run_id, "metrics": metrics, "assertionOk": assertion_ok,
+            "provider": info.get("provider", provider_kind), "reply": reply, "verdicts": verdicts}
 
 
 async def _run_batch(eval_id: str, provider_kind: str) -> None:
@@ -280,3 +286,112 @@ async def eval_vote(eval_id: str, req: VoteReq) -> dict[str, Any]:
         raise HTTPException(404, "评测不存在")
     db.save_vote(eval_id, req.taskId, req.vote, req.note)
     return {"ok": True}
+
+
+# ---------- 评测内核：打分与金标校准由 Keel 统一记账 ----------
+
+class SyncReq(BaseModel):
+    evalId: str
+    rubricId: str = ""
+
+
+class GoldReq(BaseModel):
+    taskId: str
+    profile: str
+    scores: dict[str, int]
+    note: str
+
+
+class RescoreReq(BaseModel):
+    evalId: str
+    rubricId: str
+
+
+def _core_fail(ex: evalcore.EvalCoreError) -> HTTPException:
+    # kind 让前端区分「Keel 没起」和「Keel 拒了这条数据」，两者的处置动作完全不同
+    code = 503 if ex.kind == "unreachable" else 400
+    return HTTPException(code, f"{ex.message}|{ex.kind}")
+
+
+@app.get("/api/eval-core/status")
+async def eval_core_status() -> dict[str, Any]:
+    try:
+        return {"connected": True, **await evalcore.status()}
+    except evalcore.EvalCoreError as ex:
+        return {"connected": False, "coreUrl": evalcore.KEEL_EVAL_CORE, "reason": ex.message, "kind": ex.kind}
+
+
+@app.get("/api/eval-core/rubrics")
+async def eval_core_rubrics() -> dict[str, Any]:
+    try:
+        return {"rubrics": await evalcore.rubrics()}
+    except evalcore.EvalCoreError as ex:
+        raise _core_fail(ex) from ex
+
+
+@app.post("/api/eval-core/sync")
+async def eval_core_sync(req: SyncReq) -> dict[str, Any]:
+    ev = db.get_eval(req.evalId)
+    if ev is None:
+        raise HTTPException(404, "评测不存在")
+    items = ev.get("items") or []
+    if not items:
+        raise HTTPException(400, "该评测还没有结果，先跑一轮批量评测")
+    titles = {task_id: task.title for task_id, task in TASKS.items()}
+    results = evalcore.build_results(items, titles)
+    votes = evalcore.build_votes(ev.get("votes") or {})
+    try:
+        batch = await evalcore.ingest(results, votes, label=f"tiller:{req.evalId}",
+                                      rubric_id=req.rubricId or None)
+        gold = await evalcore.gold_list()
+    except evalcore.EvalCoreError as ex:
+        raise _core_fail(ex) from ex
+    scores = {f"{r['caseId']}|{r['profile']}": {"scores": r["scores"], "tags": r["tags"]} for r in batch.get("results", [])}
+    keel = {
+        "batchId": batch.get("id"),
+        "rubric": batch.get("rubric"),
+        "scores": scores,
+        "gold": {f"{g['caseId']}|{g['profile']}": g for g in gold},
+        "syncedAt": time.time(),
+    }
+    db.save_eval(req.evalId, ev["status"], items, keel)
+    return {"ok": True, "keel": keel}
+
+
+@app.put("/api/eval-core/gold")
+async def eval_core_put_gold(req: GoldReq) -> dict[str, Any]:
+    try:
+        gold = await evalcore.put_gold(req.taskId, req.profile, req.scores, req.note)
+    except evalcore.EvalCoreError as ex:
+        raise _core_fail(ex) from ex
+    return {"gold": gold}
+
+
+@app.post("/api/eval-core/calibrate")
+async def eval_core_calibrate(req: SyncReq) -> dict[str, Any]:
+    ev = db.get_eval(req.evalId)
+    if ev is None:
+        raise HTTPException(404, "评测不存在")
+    keel = ev.get("keel") or {}
+    if not keel.get("batchId"):
+        raise HTTPException(400, "该评测还没同步到内核，先点「同步打分」")
+    try:
+        report = await evalcore.calibrate(keel["batchId"])
+    except evalcore.EvalCoreError as ex:
+        raise _core_fail(ex) from ex
+    return report
+
+
+@app.post("/api/eval-core/rescore")
+async def eval_core_rescore(req: RescoreReq) -> dict[str, Any]:
+    ev = db.get_eval(req.evalId)
+    if ev is None:
+        raise HTTPException(404, "评测不存在")
+    keel = ev.get("keel") or {}
+    if not keel.get("batchId"):
+        raise HTTPException(400, "该评测还没同步到内核，先点「同步打分」")
+    try:
+        report = await evalcore.rescore(keel["batchId"], req.rubricId)
+    except evalcore.EvalCoreError as ex:
+        raise _core_fail(ex) from ex
+    return report

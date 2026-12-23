@@ -12,6 +12,10 @@ DB_PATH = VAR_DIR / "tiller.db"
 
 BACKEND_PORT = 8788
 
+# 评测内核跑在 Keel 里（:8787），Tiller 只负责浏览器运行时，打分与金标校准远程调用。
+KEEL_EVAL_CORE = "http://127.0.0.1:8787"
+SUITE_KEY = "tiller"
+
 
 @dataclass
 class ModelConfig:

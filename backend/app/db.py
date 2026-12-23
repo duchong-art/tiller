@@ -37,6 +37,10 @@ def init_db() -> None:
           PRIMARY KEY(eval_id, task_id)
         );
         """)
+        # 评测打分由 Keel 内核负责，这里只缓存内核批次，Tiller 不另记一套账
+        cols = {row[1] for row in c.execute("PRAGMA table_info(evals)").fetchall()}
+        if "keel" not in cols:
+            c.execute("ALTER TABLE evals ADD COLUMN keel TEXT")
 
 
 def record_run(run_id: str, task_id: str, profile: str, provider: str) -> None:
@@ -74,20 +78,28 @@ def get_run_events(run_id: str) -> Optional[list[dict[str, Any]]]:
     return [{"seq": r[0], "type": r[1], "payload": json.loads(r[2])} for r in rows]
 
 
-def save_eval(eval_id: str, status: str, items: list[dict[str, Any]]) -> None:
+def save_eval(eval_id: str, status: str, items: list[dict[str, Any]], keel: Optional[dict[str, Any]] = None) -> None:
     import time
     with _lock, _conn() as c:
-        c.execute("INSERT OR REPLACE INTO evals VALUES(?,?,?,?)",
-                  (eval_id, status, json.dumps(items, ensure_ascii=False), time.time()))
+        if keel is None:
+            c.execute("INSERT INTO evals(id,status,items,created_at) VALUES(?,?,?,?) "
+                      "ON CONFLICT(id) DO UPDATE SET status=excluded.status, items=excluded.items",
+                      (eval_id, status, json.dumps(items, ensure_ascii=False), time.time()))
+        else:
+            c.execute("INSERT INTO evals(id,status,items,created_at,keel) VALUES(?,?,?,?,?) "
+                      "ON CONFLICT(id) DO UPDATE SET status=excluded.status, items=excluded.items, keel=excluded.keel",
+                      (eval_id, status, json.dumps(items, ensure_ascii=False), time.time(),
+                       json.dumps(keel, ensure_ascii=False)))
 
 
 def get_eval(eval_id: str) -> Optional[dict[str, Any]]:
     with _lock, _conn() as c:
-        row = c.execute("SELECT status,items,created_at FROM evals WHERE id=?", (eval_id,)).fetchone()
+        row = c.execute("SELECT status,items,created_at,keel FROM evals WHERE id=?", (eval_id,)).fetchone()
         votes = c.execute("SELECT task_id,vote,note FROM votes WHERE eval_id=?", (eval_id,)).fetchall()
     if not row:
         return None
     return {"id": eval_id, "status": row[0], "items": json.loads(row[1]), "createdAt": row[2],
+            "keel": json.loads(row[3]) if row[3] else None,
             "votes": {v[0]: {"vote": v[1], "note": v[2]} for v in votes}}
 
 
