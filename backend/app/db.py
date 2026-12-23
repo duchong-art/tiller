@@ -103,6 +103,28 @@ def get_eval(eval_id: str) -> Optional[dict[str, Any]]:
             "votes": {v[0]: {"vote": v[1], "note": v[2]} for v in votes}}
 
 
+def list_evals(limit: int = 20) -> list[dict[str, Any]]:
+    """历史批次只回摘要，整包 items 由前端按 id 再取详情。"""
+    size = max(1, min(int(limit or 20), 50))
+    with _lock, _conn() as c:
+        rows = c.execute(
+            "SELECT id,status,items,keel,created_at FROM evals ORDER BY created_at DESC LIMIT ?", (size,)
+        ).fetchall()
+    out: list[dict[str, Any]] = []
+    for eval_id, status, items, keel, created_at in rows:
+        parsed = json.loads(items)
+        core = json.loads(keel) if keel else None
+        out.append({
+            "id": eval_id,
+            "status": status,
+            "createdAt": created_at,
+            "count": len(parsed),
+            "provider": next((str(i.get("provider") or "") for i in parsed if i.get("provider")), ""),
+            "keelBatchId": (core or {}).get("batchId"),
+        })
+    return out
+
+
 def save_vote(eval_id: str, task_id: str, vote: str, note: str) -> None:
     with _lock, _conn() as c:
         c.execute("INSERT OR REPLACE INTO votes VALUES(?,?,?,?)", (eval_id, task_id, vote, note))

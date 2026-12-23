@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
 import { api } from "../api";
-import type { CalibrationReport, EvalBatch, EvalCoreStatus, EvalItem, KeelSync, RescoreReport, RubricSummary } from "../types";
+import type { CalibrationReport, EvalBatch, EvalCoreStatus, EvalItem, EvalSummary, KeelSync, RescoreReport, RubricSummary } from "../types";
 
 const props = defineProps<{ modelReady: boolean }>();
 
@@ -22,6 +22,53 @@ const preview = ref<RescoreReport | null>(null);
 const goldFor = ref<{ taskId: string; profile: string } | null>(null);
 const goldScores = ref<Record<string, number>>({});
 const goldNote = ref("");
+
+const history = ref<EvalSummary[]>([]);
+const titles = ref<Record<string, string>>({});
+
+/** 内核账本里的 caseId 就是工单编号，页面上只给编号读的人对不上是哪件事 */
+function nameOf(taskId: string) {
+  return (titles.value[taskId] ?? "").split("（")[0].trim();
+}
+function labelOf(taskId: string) {
+  const name = nameOf(taskId);
+  return name ? `${taskId} ${name}` : taskId;
+}
+
+async function loadTitles() {
+  try {
+    const tasks = await api.tasks();
+    titles.value = Object.fromEntries(tasks.map((t) => [t.id, t.title]));
+  } catch {
+    /* 标题拉不到就退回编号显示 */
+  }
+}
+
+async function loadHistory() {
+  try {
+    history.value = (await api.listEvals()).evals;
+  } catch {
+    /* 历史拉不到不影响当前这一批 */
+  }
+}
+
+/** 翻旧批次：整包结果按 id 取，内核数据跟着 keel 列一起回来 */
+async function openEval(id: string) {
+  if (!id || busy.value) return;
+  calib.value = null;
+  preview.value = null;
+  goldFor.value = null;
+  coreMsg.value = "";
+  try {
+    batch.value = await api.getEval(id);
+  } catch (e) {
+    error.value = String((e as Error).message);
+  }
+}
+
+function stamp(seconds: number) {
+  return new Date(seconds * 1000).toLocaleString("zh-CN", { month: "2-digit", day: "2-digit", hour: "2-digit", minute: "2-digit" });
+}
 
 const dims = computed(() => batch.value?.keel?.rubric?.dimensions ?? []);
 const connected = computed(() => core.value?.connected === true);
@@ -101,7 +148,7 @@ async function startBatch() {
       try {
         const b = await api.getEval(evalId);
         batch.value = b;
-        if (b.status === "done") { window.clearInterval(timer); busy.value = false; }
+        if (b.status === "done") { window.clearInterval(timer); busy.value = false; void loadHistory(); }
       } catch { /* 服务重启等异常先忽略 */ }
     }, 1000);
   } catch (e) {
@@ -215,13 +262,17 @@ async function saveGold() {
     if (keel) setKeel({ ...keel, gold: Object.fromEntries(list.map(g => [`${g.caseId}|${g.profile}`, { scores: g.scores, note: g.note }])) });
     calib.value = null;
     goldFor.value = null;
-    coreMsg.value = `金标已存：${target.taskId}/${target.profile}`;
+    coreMsg.value = `金标已存：${labelOf(target.taskId)}/${target.profile}`;
   } catch (e) {
     coreMsg.value = String((e as Error).message);
   }
 }
 
-onMounted(probeCore);
+onMounted(() => {
+  void probeCore();
+  void loadHistory();
+  void loadTitles();
+});
 onBeforeUnmount(() => window.clearInterval(timer));
 </script>
 
@@ -239,6 +290,15 @@ onBeforeUnmount(() => window.clearInterval(timer));
       </span>
       <span v-if="error" style="color:var(--red);font-size:12px">{{ error }}</span>
       <span class="muted">GSB = Good / Same / Bad，站在 grounded 一侧裁决</span>
+    </div>
+
+    <div v-if="history.length" class="card hist">
+      <span class="muted">历史批次 {{ history.length }} 个</span>
+      <button v-for="h in history" :key="h.id" class="btn ghost small" :class="{ win: batch?.id === h.id }"
+              :disabled="busy" :title="h.keelBatchId ? `内核批次 ${h.keelBatchId}` : '尚未同步到内核'" @click="openEval(h.id)">
+        {{ h.id }} · {{ stamp(h.createdAt) }} · {{ h.count }}/8
+        <b v-if="h.keelBatchId" class="kb">{{ h.keelBatchId }}</b>
+      </button>
     </div>
 
     <div class="card core">
@@ -271,7 +331,7 @@ onBeforeUnmount(() => window.clearInterval(timer));
         </div>
         <div class="dis">
           <span v-for="(r, i) in preview.rows.filter(x => x.changed)" :key="i" class="chip orange">
-            {{ r.caseId }}/{{ r.profile }}
+            {{ labelOf(r.caseId) }}/{{ r.profile }}
             <b v-for="d in diffs(r)" :key="d.key">{{ d.label }} {{ d.from }}→{{ d.to }}</b>
           </span>
           <span v-if="!preview.rows.some(x => x.changed)" class="muted">这一版和当前账本判得一样</span>
@@ -293,7 +353,7 @@ onBeforeUnmount(() => window.clearInterval(timer));
         <div v-if="calib.disagreements.length" class="dis">
           <span class="muted">分歧明细（金标→机器）：</span>
           <span v-for="(x, i) in calib.disagreements" :key="i" class="chip orange">
-            {{ x.caseId }}/{{ x.profile }} {{ x.label }} {{ x.gold }}→{{ x.machine }}
+            {{ labelOf(x.caseId) }}/{{ x.profile }} {{ x.label }} {{ x.gold }}→{{ x.machine }}
           </span>
         </div>
       </div>
@@ -308,7 +368,7 @@ onBeforeUnmount(() => window.clearInterval(timer));
       <table>
         <thead>
           <tr>
-            <th style="width:90px">工单</th>
+            <th style="width:132px">工单</th>
             <th>grounded（带自查）</th>
             <th>basic（裸提示词）</th>
             <th style="width:280px">GSB 裁决 + 归因</th>
@@ -316,7 +376,10 @@ onBeforeUnmount(() => window.clearInterval(timer));
         </thead>
         <tbody>
           <tr v-for="row in rows" :key="row.taskId">
-            <td><b class="mono">{{ row.taskId }}</b></td>
+            <td>
+              <b>{{ nameOf(row.taskId) || row.taskId }}</b>
+              <span class="tdim mono">{{ row.taskId }}</span>
+            </td>
             <td v-for="cell in row.cells" :key="cell.profile">
               <Cell :item="cell.item" />
               <div v-if="cell.score" class="keel">
@@ -349,7 +412,7 @@ onBeforeUnmount(() => window.clearInterval(timer));
     <div v-if="goldFor" class="card gold">
       <div class="line">
         <b>金标标注</b>
-        <span class="chip mono">{{ goldFor.taskId }} / {{ goldFor.profile }}</span>
+        <span class="chip mono">{{ labelOf(goldFor.taskId) }} / {{ goldFor.profile }}</span>
         <span class="muted">人评即真值，内核拿它算 Kappa；依据必填 2-200 字，金标也要可审计</span>
       </div>
       <div v-for="d in dims" :key="d.key" class="grow">
@@ -414,6 +477,10 @@ export default { components: { Cell } };
 <style scoped>
 .bar { display: flex; gap: 12px; align-items: center; margin-bottom: 14px; }
 .core { margin-bottom: 14px; }
+.hist { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; font-size: 12px; }
+.hist .btn { font-size: 11px; padding: 4px 8px; }
+.hist .kb { margin-left: 6px; font-weight: 600; opacity: .7; }
+.tdim { display: block; font-size: 11px; opacity: .55; letter-spacing: .04em; }
 .concl { margin-top: 14px; }
 .line { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
 .tip { margin: 0; font-size: 12px; }

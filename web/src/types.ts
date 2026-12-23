@@ -97,9 +97,20 @@ export interface CalibrationReport {
 export interface EvalBatch {
   id: string;
   status: string;
+  createdAt?: number;
   items: EvalItem[];
   keel: KeelSync | null;
   votes: Record<string, { vote: string; note: string }>;
+}
+
+/** 历史批次摘要：列表只回这些，整包结果按 id 再取 */
+export interface EvalSummary {
+  id: string;
+  status: string;
+  createdAt: number;
+  count: number;
+  provider: string;
+  keelBatchId: string | null;
 }
 
 export type EventType =

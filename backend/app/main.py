@@ -264,6 +264,11 @@ async def _run_batch(eval_id: str, provider_kind: str) -> None:
     db.save_eval(eval_id, "done", items)
 
 
+@app.get("/api/evals")
+async def eval_list(limit: int = 20) -> dict[str, Any]:
+    return {"evals": db.list_evals(limit)}
+
+
 @app.get("/api/eval/{eval_id}")
 async def eval_detail(eval_id: str) -> dict[str, Any]:
     ev = db.get_eval(eval_id)

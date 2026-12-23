@@ -1,4 +1,4 @@
-import type { CalibrationReport, EvalBatch, EvalCoreStatus, KeelSync, RescoreReport, RubricSummary, RunSummary, Task, TraceEvent } from "./types";
+import type { CalibrationReport, EvalBatch, EvalCoreStatus, EvalSummary, KeelSync, RescoreReport, RubricSummary, RunSummary, Task, TraceEvent } from "./types";
 
 async function j<T>(res: Response): Promise<T> {
   if (!res.ok) {
@@ -24,6 +24,7 @@ export const api = {
   startEval: (provider: string) =>
     fetch("/api/eval/batch", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ provider }) }).then(r => j<{ evalId: string }>(r)),
   getEval: (id: string) => fetch(`/api/eval/${id}`).then(r => j<EvalBatch>(r)),
+  listEvals: () => fetch("/api/evals").then(r => j<{ evals: EvalSummary[] }>(r)),
   vote: (evalId: string, taskId: string, vote: string, note: string) =>
     fetch(`/api/eval/${evalId}/votes`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ taskId, vote, note }) }).then(r => j<{ ok: boolean }>(r)),
 
