@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onBeforeUnmount, onMounted, ref } from "vue";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from "vue";
 import { api, subscribeRun } from "../api";
 import type { Task, TraceEvent } from "../types";
 import EventItem from "../components/EventItem.vue";
@@ -18,6 +18,7 @@ const shotMeta = ref("");
 const error = ref("");
 const zoom = ref(false);
 const listBox = ref<HTMLElement | null>(null);
+const current = computed(() => tasks.value.find((t) => t.id === picked.value) ?? null);
 let close: (() => void) | null = null;
 
 function onKey(ev: KeyboardEvent) { if (ev.key === "Escape") zoom.value = false; }
@@ -87,7 +88,7 @@ onBeforeUnmount(() => { close?.(); window.removeEventListener("keydown", onKey);
     <aside class="card">
       <h3>工单剧本</h3>
       <div v-for="t in tasks" :key="t.id" class="task" :class="{ on: picked === t.id }" @click="selectTask(t.id)">
-        <b>{{ t.id }}</b> {{ t.title }}
+        <b class="mono">{{ t.id }}</b> {{ t.title }}
         <div class="muted">{{ t.prompt }}</div>
       </div>
       <div style="margin-top:14px;display:flex;flex-direction:column;gap:10px">
@@ -109,17 +110,23 @@ onBeforeUnmount(() => { close?.(); window.removeEventListener("keydown", onKey);
           <div v-if="!modelReady" class="muted" style="margin-top:4px">真实模型需先在顶栏接入，当前离线可跑剧本剖面。</div>
         </div>
         <button class="btn" :disabled="running" @click="start">{{ running ? "运行中…" : "开始运行" }}</button>
-        <div v-if="error" style="color:var(--red);font-size:12px">{{ error }}</div>
+        <div v-if="error" style="color:var(--bad);font-size:12px">{{ error }}</div>
         <div class="muted">basic 剖面会故意多走坏棋：幻觉 ref、误点无效按钮、无证据承诺——用来对比 prompt 策略的价值。</div>
       </div>
     </aside>
 
     <section class="card events">
-      <h3>轨迹时间线 <span v-if="finalMetrics" class="chip" :class="finalMetrics.success ? 'green' : 'red'">
+      <header class="ev-head">
+        <div>
+          <p class="eyebrow">trace · 轨迹时间线</p>
+          <b class="ev-title">{{ current ? `${current.id} ${current.title}` : "还没选工单" }}</b>
+        </div>
+        <span v-if="finalMetrics" class="chip" :class="finalMetrics.success ? 'green' : 'red'">
           {{ finalMetrics.success ? "完成" : "失败" }} · {{ finalMetrics.steps }} 步 ·
           拦修 {{ finalMetrics.invalidRetries }} · 危险拦截 {{ finalMetrics.dangerBlocks }} ·
           验证打回 {{ finalMetrics.verifyFails }} · 批评 {{ finalMetrics.criticFlags }}
-        </span></h3>
+        </span>
+      </header>
       <div ref="listBox" class="stream">
         <div v-if="!events.length" class="muted" style="padding:30px 0;text-align:center">
           选一个工单点「开始运行」——校验失败、修复、危险拦截、批评、修订会按真实顺序播出来。
@@ -130,9 +137,11 @@ onBeforeUnmount(() => { close?.(); window.removeEventListener("keydown", onKey);
 
     <aside class="card view">
       <h3>浏览器实时画面</h3>
-      <img v-if="shot" :src="shot" alt="screenshot" @click="zoom = true" />
-      <div v-else class="placeholder">等待第一次观测…</div>
-      <div class="muted mono" style="margin-top:8px">{{ shotMeta }}</div>
+      <div class="shotbox">
+        <img v-if="shot" :src="shot" alt="screenshot" @click="zoom = true" />
+        <span v-else class="ph">等待第一次观测…</span>
+      </div>
+      <div v-if="shotMeta" class="muted mono shot-cap">{{ shotMeta }}</div>
     </aside>
   </div>
 
@@ -143,36 +152,40 @@ onBeforeUnmount(() => { close?.(); window.removeEventListener("keydown", onKey);
 </template>
 
 <style scoped>
-.grid { display: grid; grid-template-columns: 300px minmax(0, 1fr) 400px; gap: 14px; align-items: stretch; }
-.grid > .card { height: calc(100vh - 96px); }
-.grid > aside.card { overflow: auto; }
-.task { padding: 8px 10px; border-radius: 8px; cursor: pointer; border: 1px solid transparent; }
-.task b { color: var(--blue); margin-right: 4px; }
-.task:hover { background: #fafbfc; }
-.task.on { border-color: var(--blue); background: var(--blue-soft); }
-.events {
-  height: calc(100vh - 96px); display: flex; flex-direction: column; overflow: hidden;
+.grid { display: grid; grid-template-columns: 300px minmax(0, 1fr) 400px; gap: 16px; align-items: stretch; }
+.grid > .card { height: calc(100vh - 118px); }
+.grid > aside.card:not(.view) { overflow: auto; }
+.task { padding: 9px 12px; border-radius: 10px; cursor: pointer; border: 1px solid transparent; border-left: 2px solid transparent; }
+.task b { color: var(--accent); margin-right: 6px; font-size: 11px; }
+.task:hover { background: rgba(255, 255, 255, .03); }
+.task.on {
+  border-color: var(--line-soft); border-left-color: var(--accent-deep);
+  background: linear-gradient(165deg, #1b1812, var(--bg-raised));
 }
-.events h3 {
-  flex: none;
-  margin: -16px -18px 0; padding: 16px 18px 10px;
-  background: #fff; border-bottom: 1px solid var(--line);
+.events { height: calc(100vh - 118px); display: flex; flex-direction: column; overflow: hidden; padding: 0; }
+.ev-head {
+  flex: none; display: flex; align-items: center; justify-content: space-between; gap: 14px;
+  padding: 14px 20px; border-bottom: 1px solid var(--line-soft);
 }
-.stream { flex: 1; min-height: 0; overflow: auto; padding-top: 12px; }
-.seg-label { font-size: 12px; color: var(--muted); margin-bottom: 4px; }
+.ev-head .eyebrow { margin: 0 0 2px; }
+.ev-title { font-family: var(--serif); font-size: 17px; font-weight: 560; }
+.stream { flex: 1; min-height: 0; overflow: auto; padding: 12px 14px; }
+.seg-label { font-family: var(--mono); font-size: 11px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink-faint); margin-bottom: 5px; }
 .seg { display: flex; width: 100%; }
 .seg button { flex: 1; }
-.view { position: sticky; top: 74px; }
-.view img { width: 100%; border: 1px solid var(--line); border-radius: 6px; cursor: zoom-in; }
+.view { position: sticky; top: 74px; display: flex; flex-direction: column; overflow: hidden; }
+.shotbox {
+  flex: 1; min-height: 200px; display: flex; align-items: center; justify-content: center;
+  padding: 10px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg-inset);
+}
+.shotbox img { max-width: 100%; max-height: 100%; object-fit: contain; border-radius: 8px; cursor: zoom-in; background: #f5f3ef; }
+.ph { color: var(--ink-faint); font-size: 12px; }
+.shot-cap { margin-top: 8px; word-break: break-all; }
 .lightbox {
-  position: fixed; inset: 0; z-index: 30; background: rgba(15, 23, 42, 0.75);
+  position: fixed; inset: 0; z-index: 30; background: rgba(6, 8, 11, .86);
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px;
   cursor: zoom-out; padding: 24px;
 }
-.lightbox img { max-width: 100%; max-height: calc(100vh - 80px); border-radius: 8px; box-shadow: 0 12px 48px rgba(0, 0, 0, .4); }
-.lightbox .muted { color: #cdd6e4; }
-.placeholder {
-  height: 240px; display: flex; align-items: center; justify-content: center;
-  color: var(--muted); border: 1px dashed var(--line); border-radius: 8px; font-size: 12px;
-}
+.lightbox img { max-width: 100%; max-height: calc(100vh - 80px); border-radius: 10px; box-shadow: 0 12px 48px rgba(0, 0, 0, .6); }
+.lightbox .muted { color: var(--ink-dim); }
 </style>

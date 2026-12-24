@@ -39,7 +39,13 @@ onMounted(refreshHealth);
 
 <template>
   <header class="topbar">
-    <span class="brand">Tiller</span>
+    <div class="brand">
+      <span class="mark">T</span>
+      <span>
+        <strong>Tiller</strong>
+        <small>浏览器操作 Agent 工作台</small>
+      </span>
+    </div>
     <button v-for="t in tabs" :key="t.key" class="nav-btn" :class="{ active: tab === t.key }"
             @click="tab = t.key">{{ t.label }}</button>
     <span class="spacer" />
@@ -64,7 +70,7 @@ onMounted(refreshHealth);
       <input v-model="form.model" placeholder="qwen-vl-max" />
       <label>API Key</label>
       <input v-model="form.apiKey" type="password" placeholder="sk-..." />
-      <div v-if="err" style="color:var(--red);font-size:12px;margin-top:8px">{{ err }}</div>
+      <div v-if="err" style="color:var(--bad);font-size:12px;margin-top:8px">{{ err }}</div>
       <div class="row">
         <button class="btn ghost" @click="showDialog = false">取消</button>
         <button class="btn" :disabled="saving" @click="saveModel">{{ saving ? "保存中…" : "保存" }}</button>

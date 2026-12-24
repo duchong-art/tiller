@@ -59,7 +59,7 @@ const detail = computed(() => {
       <span class="head mono">{{ headline }}</span>
       <span v-if="event.payload.note" class="note">{{ event.payload.note }}</span>
       <span v-if="event.type === 'action_invalid'" class="sub mono">来源: {{ p.source }} · 建议: {{ (p.error?.suggestions || []).join(' ') }}</span>
-      <span v-if="detail" class="sub mono">{{ detail }}</span>
+      <pre v-if="detail" class="dump">{{ detail }}</pre>
     </span>
   </div>
 </template>
@@ -67,22 +67,34 @@ const detail = computed(() => {
 <style scoped>
 .ev {
   display: flex; gap: 10px; align-items: flex-start;
-  padding: 7px 10px; border-radius: 8px; border: 1px solid transparent;
+  padding: 8px 11px; border-radius: 10px;
+  border: 1px solid transparent; border-left: 2px solid var(--line);
 }
 .ev.clickable { cursor: pointer; }
-.ev:hover { background: #fafbfc; }
-.ev.selected { border-color: var(--blue); background: var(--blue-soft); }
-.seq { color: var(--muted); font-size: 11px; width: 20px; text-align: right; flex: none; padding-top: 2px; }
-.tag { flex: none; padding: 1px 8px; border-radius: 10px; font-size: 12px; font-weight: 600; }
-.tag.gray { background: #f0f2f5; color: #667; }
-.tag.blue { background: var(--blue-soft); color: var(--blue); }
-.tag.green { background: #e9f7ef; color: var(--green); }
-.tag.red { background: #fdecec; color: var(--red); }
-.tag.orange { background: #fdf3e3; color: var(--orange); }
+.ev:hover { background: rgba(255, 255, 255, .03); }
+.ev.selected {
+  border-color: var(--line-soft); border-left-color: var(--accent-deep);
+  background: linear-gradient(165deg, #1b1812, var(--bg-raised));
+}
+.ev.red { border-left-color: rgba(226, 119, 107, .7); }
+.ev.orange { border-left-color: rgba(224, 178, 90, .6); }
+.ev.green { border-left-color: rgba(127, 201, 143, .5); }
+.seq { color: var(--ink-faint); font-family: var(--mono); font-size: 11px; width: 22px; text-align: right; flex: none; padding-top: 2px; }
+.tag { flex: none; padding: 1px 9px; border-radius: 6px; font-size: 11px; font-family: var(--mono); background: var(--bg-inset); color: var(--ink-dim); }
+.tag.gray { color: var(--ink-faint); }
+.tag.blue { color: var(--accent); background: rgba(216, 180, 101, .12); }
+.tag.green { color: var(--good); background: rgba(127, 201, 143, .12); }
+.tag.red { color: var(--bad); background: rgba(226, 119, 107, .12); }
+.tag.orange { color: var(--warn); background: rgba(224, 178, 90, .12); }
 .body { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
 .head { word-break: break-all; }
-.ev.red .head { color: var(--red); }
-.ev.orange .head { color: var(--orange); }
-.note { color: #667; font-size: 12px; }
-.sub { color: var(--muted); white-space: pre-wrap; }
+.ev.red .head { color: var(--bad); }
+.ev.orange .head { color: var(--warn); }
+.note { color: var(--ink-faint); font-size: 12px; }
+.sub { color: var(--ink-dim); font-size: 12px; white-space: pre-wrap; }
+.dump {
+  margin: 5px 0 0; padding: 8px 11px; max-width: 560px; overflow-x: auto;
+  background: var(--bg-inset); border: 1px solid var(--line-soft); border-radius: 9px;
+  font-family: var(--mono); font-size: 11.5px; line-height: 1.75; color: var(--ink-dim);
+}
 </style>

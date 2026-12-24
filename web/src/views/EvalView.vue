@@ -278,6 +278,11 @@ onBeforeUnmount(() => window.clearInterval(timer));
 
 <template>
   <div>
+    <div class="page-head">
+      <p class="eyebrow">eval · grounded vs basic 对照</p>
+      <h1>同一批工单，两套提示词策略</h1>
+      <p class="stake">步数、拦截、批评次数、断言通过率全部来自同一条轨迹；打分、金标与 Kappa 由 Keel 评测内核记账。</p>
+    </div>
     <div class="bar card">
       <div class="seg">
         <button :class="{ on: provider === 'scripted' }" @click="provider = 'scripted'">剧本剖面</button>
@@ -288,7 +293,7 @@ onBeforeUnmount(() => window.clearInterval(timer));
       <span v-if="batch?.status === 'done'" class="chip">
         人工裁决 G:S:B = {{ tally.G }}:{{ tally.S }}:{{ tally.B }}
       </span>
-      <span v-if="error" style="color:var(--red);font-size:12px">{{ error }}</span>
+      <span v-if="error" style="color:var(--bad);font-size:12px">{{ error }}</span>
       <span class="muted">GSB = Good / Same / Bad，站在 grounded 一侧裁决</span>
     </div>
 
@@ -475,32 +480,40 @@ export default { components: { Cell } };
 </script>
 
 <style scoped>
-.bar { display: flex; gap: 12px; align-items: center; margin-bottom: 14px; }
+.bar { display: flex; gap: 12px; align-items: center; margin-bottom: 14px; flex-wrap: wrap; }
 .core { margin-bottom: 14px; }
 .hist { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin-bottom: 14px; font-size: 12px; }
-.hist .btn { font-size: 11px; padding: 4px 8px; }
-.hist .kb { margin-left: 6px; font-weight: 600; opacity: .7; }
-.tdim { display: block; font-size: 11px; opacity: .55; letter-spacing: .04em; }
+.hist > .muted { font-family: var(--mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; margin-right: 2px; }
+.hist .btn { font-size: 11px; padding: 4px 8px; font-family: var(--mono); }
+.hist .btn.win { border-color: var(--accent-deep); color: var(--accent); background: rgba(216, 180, 101, .1); }
+.hist .kb { margin-left: 6px; font-weight: 600; color: var(--ink-faint); }
+.tdim { display: block; font-size: 11px; color: var(--ink-faint); letter-spacing: .04em; }
+td > b { font-family: var(--serif); font-weight: 560; }
 .concl { margin-top: 14px; }
+.concl h3 { font-family: var(--serif); font-size: 17px; font-weight: 560; }
 .line { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; margin-bottom: 8px; }
 .tip { margin: 0; font-size: 12px; }
-.pick { padding: 4px 6px; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; background: var(--bg); }
-.calib { display: flex; flex-direction: column; gap: 6px; margin-top: 4px; }
-.ttl { font-size: 12px; }
+.pick { min-width: 210px; padding: 5px 26px 5px 9px; border: 1px solid var(--line); border-radius: 8px; font-size: 12px; background: var(--bg-inset); color: var(--ink); }
+.pick:focus { outline: none; border-color: var(--accent-deep); }
+.calib { display: flex; flex-direction: column; gap: 6px; margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line-soft); }
+.ttl { font-family: var(--serif); font-size: 14px; font-weight: 560; color: var(--ink); }
 .dis { display: flex; gap: 5px; flex-wrap: wrap; align-items: center; font-size: 12px; }
 .dis b { font-weight: 600; margin-left: 5px; }
-.dis b + b::before { content: "·"; margin-right: 4px; color: var(--muted); font-weight: 400; }
-.empty { color: var(--muted); padding: 40px; text-align: center; }
+.dis b + b::before { content: "·"; margin-right: 4px; color: var(--ink-faint); font-weight: 400; }
+.empty { color: var(--ink-faint); padding: 48px 40px; text-align: center; line-height: 1.9; border-style: dashed; }
 .cells { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
-.keel { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-top: 6px; padding-top: 6px; border-top: 1px dashed var(--line); }
+.keel { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; margin-top: 8px; padding-top: 7px; border-top: 1px dashed var(--line); }
 .kl { font-size: 11px; }
 .votes { display: flex; gap: 6px; }
 .votes .btn { white-space: nowrap; }
-.btn.win { background: var(--blue); color: #fff; border-color: var(--blue); }
-.note { width: 100%; margin-top: 6px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; }
-.note::placeholder { font-size: 11px; }
+.btn.win { background: var(--accent); color: #14120a; border-color: transparent; font-weight: 600; }
+.note { width: 100%; margin-top: 6px; padding: 5px 8px; border: 1px solid var(--line); border-radius: 7px; font-size: 12px; background: var(--bg-inset); color: var(--ink); }
+.note::placeholder { color: var(--ink-faint); font-size: 11px; }
 .gold { margin-bottom: 14px; }
+.gold .line b { font-family: var(--serif); font-size: 16px; font-weight: 560; }
 .grow { display: flex; gap: 6px; align-items: center; margin-bottom: 6px; }
-.glabel { width: 64px; font-size: 12px; color: var(--muted); }
-.gnote { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 6px; font-size: 12px; margin-bottom: 8px; }
+.grow .btn.win { background: rgba(216, 180, 101, .16); color: var(--accent); border-color: var(--accent-deep); }
+.glabel { width: 64px; font-family: var(--mono); font-size: 11px; letter-spacing: .06em; color: var(--ink-faint); }
+.gnote { width: 100%; padding: 6px 8px; border: 1px solid var(--line); border-radius: 7px; font-size: 12px; margin-bottom: 8px; background: var(--bg-inset); color: var(--ink); font-family: inherit; }
+.gnote::placeholder { color: var(--ink-faint); }
 </style>
